@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  PRODUCER
+  RIDER
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+}
+
+enum ReconciliationStatus {
+  PENDING
+  RECONCILED
+}
+
+model Producer {
+  id             String                @id @default(uuid())
+  name           String
+  currencySymbol String                @default("Rs.")
+  isActive       Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  users          User[]
+  items          Item[]
+  outlets        RetailOutlet[]
+  batches        DailyBatch[]
+  dispatches     RiderDispatch[]
+  deliveries     Delivery[]
+  payments       Payment[]
+  reconciliations RiderReconciliation[]
+}
+
+model User {
+  id              String                @id @default(uuid())
+  producerId      String
+  producer        Producer              @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  role            UserRole
+  name            String
+  phone           String
+  pinHash         String
+  isActive        Boolean               @default(true)
+  createdAt       DateTime              @default(now())
+  assignedOutlets RetailOutlet[]
+  dispatches      RiderDispatch[]
+  deliveries      Delivery[]
+  payments        Payment[]
+  reconciliations RiderReconciliation[]
+
+  @@unique([producerId, phone])
+  @@index([phone])
+}
+
+model Item {
+  id                String             @id @default(uuid())
+  producerId        String
+  producer          Producer           @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  name              String
+  unit              String             @default("piece")
+  defaultPriceCents Int
+  allowReturns      Boolean            @default(true)
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  outletPrices      OutletItemPrice[]
+  batches           DailyBatch[]
+  dispatches        RiderDispatch[]
+  deliveryLines     DeliveryLineItem[]
+
+  @@index([producerId, isActive])
+}
+
+model RetailOutlet {
+  id                 String            @id @default(uuid())
+  producerId         String
+  producer           Producer          @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  assignedRiderId    String?
+  assignedRider      User?             @relation(fields: [assignedRiderId], references: [id], onDelete: SetNull)
+  name               String
+  phone              String?
+  address            String?
+  routeOrder         Int               @default(0)
+  creditBalanceCents Int               @default(0)
+  createdAt          DateTime          @default(now())
+  customPrices       OutletItemPrice[]
+  deliveries         Delivery[]
+  payments           Payment[]
+
+  @@index([producerId, assignedRiderId, routeOrder])
+}
+
+model OutletItemPrice {
+  id               String       @id @default(uuid())
+  outletId         String
+  outlet           RetailOutlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  itemId           String
+  item             Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  customPriceCents Int
+
+  @@unique([outletId, itemId])
+}
+
+model DailyBatch {
+  id          String   @id @default(uuid())
+  producerId  String
+  producer    Producer @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  date        String   // YYYY-MM-DD
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  preparedQty Int
+
+  @@unique([producerId, date, itemId])
+}
+
+model RiderDispatch {
+  id               String   @id @default(uuid())
+  producerId       String
+  producer         Producer @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  riderId          String
+  rider            User     @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  date             String   // YYYY-MM-DD
+  itemId           String
+  item             Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  dispatchedQty    Int
+  leftoverFreshQty Int      @default(0)
+
+  @@unique([producerId, riderId, date, itemId])
+  @@index([producerId, date, riderId])
+}
+
+model Delivery {
+  id                   String             @id @default(uuid())
+  producerId           String
+  producer             Producer           @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  clientMutationId     String
+  riderId              String
+  rider                User               @relation(fields: [riderId], references: [id], onDelete: Restrict)
+  outletId             String
+  outlet               RetailOutlet       @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  deliveredAt          DateTime
+  deliveryDate         String             // YYYY-MM-DD
+  billNumber           String
+  previousBalanceCents Int
+  netTotalCents        Int
+  paidCashCents        Int                @default(0)
+  paidTransferCents    Int                @default(0)
+  creditDeltaCents     Int
+  newBalanceCents      Int
+  createdAt            DateTime           @default(now())
+  lines                DeliveryLineItem[]
+  payments             Payment[]
+
+  @@unique([producerId, clientMutationId])
+  @@index([producerId, deliveryDate, riderId])
+  @@index([producerId, outletId, deliveredAt])
+}
+
+model DeliveryLineItem {
+  id             String   @id @default(uuid())
+  deliveryId     String
+  delivery       Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  itemId         String
+  item           Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  deliveredQty   Int
+  returnedQty    Int      @default(0)
+  unitPriceCents Int
+  lineTotalCents Int
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  producerId    String
+  producer      Producer      @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  outletId      String
+  outlet        RetailOutlet  @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  riderId       String?
+  rider         User?         @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  deliveryId    String?
+  delivery      Delivery?     @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+  method        PaymentMethod
+  amountCents   Int
+  referenceNote String?
+  paidAt        DateTime      @default(now())
+  paymentDate   String        // YYYY-MM-DD
+
+  @@index([producerId, paymentDate, riderId])
+}
+
+model RiderReconciliation {
+  id                String               @id @default(uuid())
+  producerId        String
+  producer          Producer             @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  riderId           String
+  rider             User                 @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  date              String               // YYYY-MM-DD
+  expectedCashCents Int
+  actualCashCents   Int
+  status            ReconciliationStatus @default(PENDING)
+  notes             String?
+  reconciledAt      DateTime?
+
+  @@unique([producerId, riderId, date])
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.next/
+.expo/
+.env
+.env.local
+*.db
+*.sqlite
+*.tsbuildinfo
+coverage/
